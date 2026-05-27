@@ -1,0 +1,31 @@
+sequenceDiagram
+  participant U as Browser User
+  participant F as SPA
+  participant K as Keycloak
+
+  Note over F: Generate PKCE parameters
+  F->>F: code_verifier = random string (43-128 chars)
+  F->>F: code_challenge = BASE64URL(SHA-256(code_verifier))
+  F->>F: state = random value (CSRF protection)
+  F->>F: nonce = random value (ID token replay protection)
+  F->>F: Store verifier, state, nonce in sessionStorage
+
+  Note over F,K: Authorization Request
+  F->>K: GET /auth?response_type=code&client_id=spa-client
+  Note right of F: scope, redirect_uri, state, nonce
+  Note right of F: code_challenge, code_challenge_method=S256
+  K-->>U: Keycloak login page
+  U->>K: Enter credentials
+  K->>K: Authenticate user, bind nonce to session
+  K-->>F: Redirect to /callback?code=AUTH_CODE&state=STATE
+
+  F->>F: Verify state matches stored value
+
+  Note over F,K: Token Exchange
+  F->>K: POST /token grant_type=authorization_code
+  Note right of F: code, redirect_uri, client_id, code_verifier
+  K->>K: Verify SHA-256(code_verifier) == code_challenge
+  K-->>F: access_token + id_token + refresh_token
+
+  F->>F: Validate id_token: iss, aud, exp, nonce
+  F->>F: Store tokens in memory (not localStorage)

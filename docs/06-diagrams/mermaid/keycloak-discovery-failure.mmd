@@ -1,0 +1,11 @@
+sequenceDiagram
+  participant D as Deploy Script
+  participant E as ECS Service
+  participant K as Keycloak
+  participant A as API Apply
+
+  D->>E: Force new deployment
+  D->>K: Poll discovery endpoint
+  K-->>D: Timeout / 5xx
+  D-->>A: Do not enable final API phase
+  D-->>D: Exit with error for operator action

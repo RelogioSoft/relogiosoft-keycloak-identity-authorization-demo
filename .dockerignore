@@ -1,0 +1,38 @@
+# Git
+.git
+.gitignore
+
+# CI / editor
+.github
+.editorconfig
+.claude
+
+# Documentation
+docs
+*.md
+LICENSE
+
+# Infrastructure (not needed in image context)
+infra/terraform
+infra/local
+infra/bootstrap
+
+# Frontend source (built artifact copied separately)
+frontend/node_modules
+frontend/dist
+
+# Backend source (jars are the build output)
+backend/*/target
+
+# Tooling
+tools
+scripts
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# OS artifacts
+.DS_Store
+Thumbs.db

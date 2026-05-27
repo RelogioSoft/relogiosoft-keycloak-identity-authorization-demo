@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant U as Browser User
+  participant F as SPA
+  participant K as Keycloak
+
+  U->>F: Open frontend URL
+  F->>K: Redirect with PKCE auth request
+  K-->>U: Login UI
+  U->>K: Submit credentials
+  K-->>F: Authorization code redirect
+  F->>K: Code exchange
+  K-->>F: Access and ID tokens

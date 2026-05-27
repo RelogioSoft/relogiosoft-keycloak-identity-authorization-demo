@@ -1,0 +1,10 @@
+aws_region               = "eu-central-1"
+environment              = "dev"
+name_prefix              = "keycloak-identity-demo"
+keycloak_admin_username  = "admin"
+keycloak_db_username     = "keycloak"
+keycloak_db_engine_version = "16"
+api_audience             = "api"
+deploy_api_http          = false
+lambda_memory_mb         = 1024
+lambda_timeout_seconds   = 15

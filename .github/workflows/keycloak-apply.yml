@@ -1,0 +1,120 @@
+name: Keycloak Apply
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: dev
+        type: choice
+        options: [dev]
+      destroy:
+        description: "Destroy Keycloak resources instead of applying"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  keycloak-apply:
+    name: Keycloak ${{ github.event.inputs.destroy == 'true' && 'destroy' || 'apply' }} (${{ github.event.inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+
+    concurrency:
+      group: keycloak-apply-${{ github.event.inputs.environment }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Build backend artifacts
+        run: ./scripts/build-backend.sh
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-central-1' }}
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.7"
+
+      - name: Terraform init
+        working-directory: infra/terraform
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ secrets.TF_STATE_BUCKET }}" \
+            -backend-config="key=${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}/${{ github.event.inputs.environment }}/terraform.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION || 'eu-central-1' }}" \
+            -backend-config="dynamodb_table=${{ secrets.TF_STATE_LOCK_TABLE }}" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform apply — Keycloak module
+        if: ${{ github.event.inputs.destroy != 'true' }}
+        working-directory: infra/terraform
+        run: |
+          terraform apply \
+            -target=module.keycloak_ecs \
+            -var="aws_region=${{ vars.AWS_REGION || 'eu-central-1' }}" \
+            -var="environment=${{ github.event.inputs.environment }}" \
+            -var="name_prefix=${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}" \
+            -var="keycloak_admin_username=${{ vars.KEYCLOAK_ADMIN_USERNAME || 'admin' }}" \
+            -var="keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" \
+            -var="keycloak_db_username=${{ vars.KEYCLOAK_DB_USERNAME || 'keycloak' }}" \
+            -var="keycloak_db_password=${{ secrets.KEYCLOAK_DB_PASSWORD }}" \
+            -var="keycloak_db_engine_version=${{ vars.KEYCLOAK_DB_ENGINE_VERSION || '16' }}" \
+            -var="api_audience=${{ vars.API_AUDIENCE || 'api' }}" \
+            -var="keycloak_image_uri=${{ vars.KEYCLOAK_IMAGE_URI || '' }}" \
+            -auto-approve \
+            -no-color
+
+      - name: Terraform destroy — Keycloak module
+        if: ${{ github.event.inputs.destroy == 'true' }}
+        working-directory: infra/terraform
+        run: |
+          terraform destroy \
+            -target=module.keycloak_ecs \
+            -var="aws_region=${{ vars.AWS_REGION || 'eu-central-1' }}" \
+            -var="environment=${{ github.event.inputs.environment }}" \
+            -var="name_prefix=${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}" \
+            -var="keycloak_admin_username=${{ vars.KEYCLOAK_ADMIN_USERNAME || 'admin' }}" \
+            -var="keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" \
+            -var="keycloak_db_username=${{ vars.KEYCLOAK_DB_USERNAME || 'keycloak' }}" \
+            -var="keycloak_db_password=${{ secrets.KEYCLOAK_DB_PASSWORD }}" \
+            -var="keycloak_db_engine_version=${{ vars.KEYCLOAK_DB_ENGINE_VERSION || '16' }}" \
+            -var="api_audience=${{ vars.API_AUDIENCE || 'api' }}" \
+            -var="keycloak_image_uri=${{ vars.KEYCLOAK_IMAGE_URI || '' }}" \
+            -auto-approve \
+            -no-color
+
+      - name: Export outputs
+        if: ${{ github.event.inputs.destroy != 'true' }}
+        working-directory: infra/terraform
+        run: |
+          KEYCLOAK_ISSUER="$(terraform output -raw oidc_issuer 2>/dev/null || echo 'not yet available')"
+
+          echo "## Keycloak Apply Outputs" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Output | Value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| \`oidc_issuer\` | ${KEYCLOAK_ISSUER} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "If this is the first deploy, set the \`KEYCLOAK_ISSUER\` Actions secret to:" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "${KEYCLOAK_ISSUER}" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"

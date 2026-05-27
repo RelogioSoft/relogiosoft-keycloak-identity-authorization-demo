@@ -1,0 +1,394 @@
+openapi: 3.0.3
+
+info:
+  title: Keycloak Identity Demo API
+  version: 1.0.0
+  description: >
+    OpenAPI contract for the AWS-hosted Keycloak identity and authorization
+    showcase. The API is fronted by API Gateway HTTP API and protected by a JWT
+    authorizer backed by Keycloak.
+  contact:
+    name: RelogioSoft
+    email: contact@relogiosoft.com
+
+servers:
+  - url: https://{apiId}.execute-api.{region}.amazonaws.com
+    variables:
+      apiId:
+        default: example
+      region:
+        default: eu-central-1
+
+tags:
+  - name: Orders
+  - name: Tenant Orders
+  - name: Admin
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Optional request correlation identifier for cross-service troubleshooting.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+
+    TenantId:
+      name: tenantId
+      in: path
+      required: true
+      description: Tenant identifier requested by the caller.
+      schema:
+        type: string
+
+  schemas:
+    ProblemResponse:
+      type: object
+      additionalProperties: false
+      required: [status, title, detail, code, timestamp, path]
+      properties:
+        status:
+          type: integer
+          description: HTTP status code returned by the API.
+        title:
+          type: string
+          description: Short human-readable summary of the problem type.
+        detail:
+          type: string
+          description: Endpoint-specific explanation of why the request failed.
+        code:
+          type: string
+          description: Stable machine-readable error code.
+        timestamp:
+          type: string
+          format: date-time
+        path:
+          type: string
+          description: Request path received by the Lambda handler.
+        requestId:
+          type: string
+          description: AWS request identifier for the Lambda invocation.
+
+    GatewayManagedErrorResponse:
+      type: object
+      description: >
+        Error payload emitted by API Gateway before the Lambda integration runs.
+        The exact shape is managed by the gateway layer rather than this service.
+      required: [message]
+      properties:
+        message:
+          type: string
+      additionalProperties: true
+
+    OrdersResponse:
+      type: object
+      additionalProperties: false
+      required: [message, subject, orders]
+      properties:
+        message:
+          type: string
+          example: Read orders allowed
+        subject:
+          type: string
+          example: 9e6f3be0-25a7-4ae0-b65b-0bcd9820e8af
+        orders:
+          type: array
+          items:
+            type: string
+          example: [order-100, order-101]
+
+    CreateOrderRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          description: Placeholder request payload for the demo create flow.
+
+    OrderCreatedResponse:
+      type: object
+      additionalProperties: false
+      required: [message, subject, createdAt]
+      properties:
+        message:
+          type: string
+          example: Write orders allowed
+        subject:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    TenantOrdersResponse:
+      type: object
+      additionalProperties: false
+      required: [message, requestedTenant, tokenTenant, subject]
+      properties:
+        message:
+          type: string
+          example: Tenant orders allowed
+        requestedTenant:
+          type: string
+          example: tenantA
+        tokenTenant:
+          type: string
+          example: tenantA
+        subject:
+          type: string
+
+    AdminHealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, securedBy]
+      properties:
+        status:
+          type: string
+          example: UP
+        securedBy:
+          type: string
+          example: admin
+
+paths:
+  /orders:
+    get:
+      tags: [Orders]
+      operationId: orders-list
+      summary: List orders
+      description: Returns a static demo list of orders for the authenticated caller.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: Orders read allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrdersResponse"
+        "401":
+          description: Token missing, invalid, or expired; rejected by the API Gateway JWT authorizer before Lambda invocation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayManagedErrorResponse"
+              example:
+                message: Unauthorized
+        "403":
+          description: Caller is rejected by the API Gateway JWT authorizer before Lambda invocation when the required orders:read scope is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayManagedErrorResponse"
+              example:
+                message: Forbidden
+        "500":
+          description: Unexpected backend error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemResponse"
+              example:
+                status: 500
+                title: Internal Server Error
+                detail: The Lambda failed to process the request.
+                code: internal_server_error
+                timestamp: 2019-08-24T14:15:22Z
+                path: /orders
+                requestId: 6b038f72-6b7e-49c0-80dc-d4db9d77cb15
+
+    post:
+      tags: [Orders]
+      operationId: orders-create
+      summary: Create an order
+      description: Simulates a write operation for the authenticated caller.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+      responses:
+        "200":
+          description: Order write allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderCreatedResponse"
+        "400":
+          description: Request body is not valid JSON or does not match CreateOrderRequest
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemResponse"
+              example:
+                status: 400
+                title: Bad Request
+                detail: Request body must be valid application/json matching CreateOrderRequest.
+                code: invalid_request
+                timestamp: 2019-08-24T14:15:22Z
+                path: /orders
+                requestId: 6b038f72-6b7e-49c0-80dc-d4db9d77cb15
+        "401":
+          description: Token missing, invalid, or expired; rejected by the API Gateway JWT authorizer before Lambda invocation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayManagedErrorResponse"
+              example:
+                message: Unauthorized
+        "403":
+          description: Caller is rejected by the API Gateway JWT authorizer before Lambda invocation when the required orders:write scope is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayManagedErrorResponse"
+              example:
+                message: Forbidden
+        "500":
+          description: Unexpected backend error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemResponse"
+              example:
+                status: 500
+                title: Internal Server Error
+                detail: The Lambda failed to process the request.
+                code: internal_server_error
+                timestamp: 2019-08-24T14:15:22Z
+                path: /orders
+                requestId: 6b038f72-6b7e-49c0-80dc-d4db9d77cb15
+
+  /tenants/{tenantId}/orders:
+    get:
+      tags: [Tenant Orders]
+      operationId: tenant-orders-list
+      summary: Read tenant-scoped orders
+      description: Returns tenant orders only when the route tenant matches the token context.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/TenantId"
+      responses:
+        "200":
+          description: Tenant orders read allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantOrdersResponse"
+        "401":
+          description: Token missing, invalid, or expired; rejected by the API Gateway JWT authorizer before Lambda invocation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayManagedErrorResponse"
+              example:
+                message: Unauthorized
+        "403":
+          description: >
+            Missing orders:read scope is rejected by API Gateway before Lambda invocation;
+            tenant mismatch is rejected by the Lambda with ProblemResponse
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/GatewayManagedErrorResponse"
+                  - $ref: "#/components/schemas/ProblemResponse"
+              examples:
+                missingReadScope:
+                  summary: Missing orders:read scope
+                  value:
+                    message: Forbidden
+                tenantMismatch:
+                  summary: Tenant in token does not match requested tenant
+                  value:
+                    status: 403
+                    title: Forbidden
+                    detail: The caller can access only orders for the tenant in the token context.
+                    code: access_denied
+                    timestamp: 2019-08-24T14:15:22Z
+                    path: /tenants/tenantA/orders
+                    requestId: 6b038f72-6b7e-49c0-80dc-d4db9d77cb15
+        "500":
+          description: Unexpected backend error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemResponse"
+              example:
+                status: 500
+                title: Internal Server Error
+                detail: The Lambda failed to process the request.
+                code: internal_server_error
+                timestamp: 2019-08-24T14:15:22Z
+                path: /tenants/tenantA/orders
+                requestId: 6b038f72-6b7e-49c0-80dc-d4db9d77cb15
+
+  /admin/health:
+    get:
+      tags: [Admin]
+      operationId: admin-health-read
+      summary: Read admin health
+      description: Returns admin-only diagnostic health information for the demo.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: Admin role allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminHealthResponse"
+        "401":
+          description: Token missing, invalid, or expired; rejected by the API Gateway JWT authorizer before Lambda invocation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayManagedErrorResponse"
+              example:
+                message: Unauthorized
+        "403":
+          description: Authenticated caller lacks the required scope, role, or tenant access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemResponse"
+              example:
+                status: 403
+                title: Forbidden
+                detail: The caller is missing the admin role.
+                code: access_denied
+                timestamp: 2019-08-24T14:15:22Z
+                path: /admin/health
+                requestId: 6b038f72-6b7e-49c0-80dc-d4db9d77cb15
+        "500":
+          description: Unexpected backend error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemResponse"
+              example:
+                status: 500
+                title: Internal Server Error
+                detail: The Lambda failed to process the request.
+                code: internal_server_error
+                timestamp: 2019-08-24T14:15:22Z
+                path: /admin/health
+                requestId: 6b038f72-6b7e-49c0-80dc-d4db9d77cb15

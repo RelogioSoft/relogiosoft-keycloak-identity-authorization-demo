@@ -1,0 +1,15 @@
+{
+  "ignorePatterns": [
+    { "pattern": "^\\./" },
+    { "pattern": "^\\.\\./" },
+    { "pattern": "^#" },
+    { "pattern": "^mailto:" },
+    { "pattern": "^http://localhost(:\\d+)?(/.*)?$" },
+    { "pattern": "^https://github\\.com/RelogioSoft/relogiosoft-keycloak-identity-authorization-demo/actions/workflows/.*" },
+    { "pattern": "^https://github\\.com/RelogioSoft/relogiosoft-keycloak-identity-authorization-demo/actions/workflows/.*?/badge\\.svg$" }
+  ],
+  "timeout": "20s",
+  "retryOn429": true,
+  "retryCount": 2,
+  "fallbackRetryDelay": "10s"
+}

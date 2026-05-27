@@ -1,0 +1,99 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: dev
+        type: choice
+        options: [dev]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    name: Deploy ${{ github.event.inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+
+    concurrency:
+      group: deploy-${{ github.event.inputs.environment }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-central-1' }}
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.7"
+
+      - name: Deploy showcase
+        run: ./scripts/deploy-dev.sh
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION || 'eu-central-1' }}
+          ENVIRONMENT: ${{ github.event.inputs.environment }}
+          NAME_PREFIX: ${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}
+          KEYCLOAK_ADMIN_USERNAME: ${{ vars.KEYCLOAK_ADMIN_USERNAME || 'admin' }}
+          KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          KEYCLOAK_DB_USERNAME: ${{ vars.KEYCLOAK_DB_USERNAME || 'keycloak' }}
+          KEYCLOAK_DB_PASSWORD: ${{ secrets.KEYCLOAK_DB_PASSWORD }}
+          KEYCLOAK_DB_ENGINE_VERSION: ${{ vars.KEYCLOAK_DB_ENGINE_VERSION || '16' }}
+          API_AUDIENCE: ${{ vars.API_AUDIENCE || 'api' }}
+          KEYCLOAK_IMAGE_URI: ${{ vars.KEYCLOAK_IMAGE_URI || '' }}
+          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+          TF_STATE_LOCK_TABLE: ${{ secrets.TF_STATE_LOCK_TABLE }}
+          TERRAFORM_BACKEND_KEY: ${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}/${{ github.event.inputs.environment }}/terraform.tfstate
+
+      - name: Export outputs
+        id: tf-outputs
+        working-directory: infra/terraform
+        run: |
+          FRONTEND_DOMAIN="$(terraform output -raw frontend_cloudfront_domain)"
+          API_BASE_URL="$(terraform output -raw api_invoke_url)"
+          KEYCLOAK_ISSUER="$(terraform output -raw oidc_issuer)"
+
+          echo "frontend_url=https://${FRONTEND_DOMAIN}" >> "$GITHUB_OUTPUT"
+          echo "api_base_url=${API_BASE_URL}" >> "$GITHUB_OUTPUT"
+          echo "keycloak_issuer=${KEYCLOAK_ISSUER}" >> "$GITHUB_OUTPUT"
+
+          echo "## Deployment Outputs" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "| Output | Value |"
+            echo "|---|---|"
+            echo "| \`frontend_url\` | [https://${FRONTEND_DOMAIN}](https://${FRONTEND_DOMAIN}) |"
+            echo "| \`keycloak_issuer\` | [${KEYCLOAK_ISSUER}](${KEYCLOAK_ISSUER}) |"
+            echo "| \`api_base_url\` | [${API_BASE_URL}](${API_BASE_URL}) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Suggested smoke test" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo '```bash' >> "$GITHUB_STEP_SUMMARY"
+          echo "FRONTEND_URL=https://${FRONTEND_DOMAIN} \\" >> "$GITHUB_STEP_SUMMARY"
+          echo "KEYCLOAK_ISSUER=${KEYCLOAK_ISSUER} \\" >> "$GITHUB_STEP_SUMMARY"
+          echo "API_BASE_URL=${API_BASE_URL} \\" >> "$GITHUB_STEP_SUMMARY"
+          echo "./scripts/smoke/smoke-test.sh" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

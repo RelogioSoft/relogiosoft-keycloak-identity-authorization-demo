@@ -1,0 +1,117 @@
+name: Docker Build & Push
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: dev
+        type: choice
+        options: [dev]
+      update_ecs:
+        description: "Force ECS service update after push"
+        required: false
+        default: "true"
+        type: choice
+        options: ["true", "false"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-and-push:
+    name: Build & push Keycloak image (${{ github.event.inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-central-1' }}
+
+      - name: Log in to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Ensure ECR repository exists
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION || 'eu-central-1' }}
+          NAME_PREFIX: ${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}
+        run: |
+          REPO_NAME="${NAME_PREFIX}-keycloak"
+          aws ecr describe-repositories \
+            --repository-names "${REPO_NAME}" \
+            --region "${AWS_REGION}" 2>/dev/null \
+          || aws ecr create-repository \
+               --repository-name "${REPO_NAME}" \
+               --region "${AWS_REGION}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.ecr-login.outputs.registry }}/${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}-keycloak
+          tags: |
+            type=sha,prefix=,format=short
+            type=raw,value=latest
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: infra/keycloak
+          file: infra/keycloak/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Force ECS service update
+        if: ${{ github.event.inputs.update_ecs == 'true' }}
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION || 'eu-central-1' }}
+          NAME_PREFIX: ${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}
+          ENVIRONMENT: ${{ github.event.inputs.environment }}
+        run: |
+          CLUSTER="${NAME_PREFIX}-${ENVIRONMENT}"
+          SERVICE="${NAME_PREFIX}-keycloak-${ENVIRONMENT}"
+          echo "Forcing ECS deployment: cluster=${CLUSTER} service=${SERVICE}"
+          aws ecs update-service \
+            --cluster "${CLUSTER}" \
+            --service "${SERVICE}" \
+            --force-new-deployment \
+            --region "${AWS_REGION}"
+          aws ecs wait services-stable \
+            --cluster "${CLUSTER}" \
+            --services "${SERVICE}" \
+            --region "${AWS_REGION}"
+
+      - name: Job summary
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          NAME_PREFIX: ${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          IMAGE_URI="${REGISTRY}/${NAME_PREFIX}-keycloak:${SHORT_SHA}"
+          echo "## Docker Build & Push" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Output | Value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Image URI | \`${IMAGE_URI}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Commit SHA | \`${SHORT_SHA}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| ECS update | ${{ github.event.inputs.update_ecs }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "To reuse this image in a subsequent deploy, set the \`KEYCLOAK_IMAGE_URI\` variable to:" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "${IMAGE_URI}" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"

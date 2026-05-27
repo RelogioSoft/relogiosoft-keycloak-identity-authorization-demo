@@ -1,0 +1,12 @@
+{
+  "name": "keycloak-identity-demo-linting",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Pinned OpenAPI lint tooling for the Keycloak identity showcase.",
+  "scripts": {
+    "lint": "spectral lint"
+  },
+  "devDependencies": {
+    "@stoplight/spectral-cli": "6.11.1"
+  }
+}

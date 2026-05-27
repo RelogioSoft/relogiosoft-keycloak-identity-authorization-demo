@@ -1,0 +1,59 @@
+extends:
+  - "spectral:oas"
+
+rules:
+  operation-description: true
+  operation-operationId: true
+  path-params: true
+
+  rs-operationid-kebab:
+    description: "operationId should be kebab-case for consistency."
+    severity: warn
+    given: "$.paths[*][*].operationId"
+    then:
+      function: pattern
+      functionOptions:
+        match: "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+  rs-require-correlation-header:
+    description: "Operations should document the X-Correlation-Id header."
+    severity: warn
+    given: "$.paths[*][*].parameters"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          contains:
+            anyOf:
+              - type: object
+                required: [name, in]
+                properties:
+                  name:
+                    const: X-Correlation-Id
+                  in:
+                    const: header
+              - type: object
+                required: [$ref]
+                properties:
+                  $ref:
+                    const: "#/components/parameters/CorrelationId"
+
+  rs-require-401-403:
+    description: "Protected operations should define 401 and 403 responses."
+    severity: warn
+    given: "$.paths[*][*].responses"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          required: ["401", "403"]
+
+  rs-post-request-body:
+    description: "POST operations should declare a request body."
+    severity: warn
+    given: "$.paths[*][post]"
+    then:
+      field: requestBody
+      function: truthy

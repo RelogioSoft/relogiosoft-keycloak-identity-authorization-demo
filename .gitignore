@@ -1,0 +1,60 @@
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDEs
+.idea/
+**/.idea/
+.vscode/
+*.iml
+
+# Java / Maven / Spring Boot
+backend/target/
+**/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+*.class
+*.log
+hs_err_pid*
+
+# Frontend / Node / Vite
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+authorizer/node_modules/
+authorizer/dist/
+tools/linting/node_modules/
+frontend/npm-debug.log*
+frontend/yarn-debug.log*
+frontend/yarn-error.log*
+frontend/pnpm-debug.log*
+
+# Environment overrides
+.env
+.env.*
+!.env.example
+
+# Test and coverage artifacts
+coverage/
+frontend/coverage/
+
+# Misc
+tmp/
+*.swp
+*.swo
+*.zip
+
+# Terraform / AWS
+.terraform/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfstateold
+.terraform.tfstate.lock.info*
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+terraform.tfvars
+terraform.tfvars.json
+backend.tfvars

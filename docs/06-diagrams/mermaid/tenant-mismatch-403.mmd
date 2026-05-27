@@ -1,0 +1,10 @@
+sequenceDiagram
+  participant F as SPA
+  participant G as API Gateway
+  participant L as Orders Lambda
+
+  F->>G: GET /tenants/tenantB/orders
+  G->>L: Forward validated claims
+  L->>L: Compare route tenantId with token tenant_id
+  L-->>G: 403 ProblemResponse
+  G-->>F: 403 Forbidden

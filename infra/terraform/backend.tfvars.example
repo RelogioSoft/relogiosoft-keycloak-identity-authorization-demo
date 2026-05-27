@@ -1,0 +1,5 @@
+bucket         = "<terraform-state-bucket>"
+key            = "keycloak-identity-demo/dev/terraform.tfstate"
+region         = "eu-central-1"
+dynamodb_table = "<terraform-lock-table>"
+encrypt        = true

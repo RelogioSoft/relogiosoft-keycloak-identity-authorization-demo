@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant U as Browser User
+  participant F as SPA
+  participant G as API Gateway
+  participant L as Orders Lambda
+
+  U->>F: Click protected API action
+  F->>G: GET /orders with bearer token
+  G->>G: Validate issuer and audience
+  G->>L: Invoke Lambda with claims context
+  L-->>G: 200 OrdersResponse
+  G-->>F: 200 JSON

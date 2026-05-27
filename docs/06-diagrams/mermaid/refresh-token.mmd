@@ -1,0 +1,15 @@
+sequenceDiagram
+  participant F as SPA
+  participant K as Keycloak
+  participant G as API Gateway
+
+  Note over F: Access token expired or nearing expiry
+  F->>K: POST /token grant_type=refresh_token
+  Note right of F: refresh_token, client_id=spa-client
+  K->>K: Validate refresh token and session
+  K-->>F: New access token + new refresh token
+  Note over F: Old tokens replaced in memory
+
+  F->>G: API call with new bearer token
+  G->>G: Validate issuer, audience, expiry
+  G-->>F: 200 Response

@@ -1,0 +1,133 @@
+name: Terraform Plan
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/terraform/**"
+      - ".github/workflows/tf-plan.yml"
+      - ".github/workflows/deploy.yml"
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+jobs:
+  plan:
+    name: Plan dev
+    runs-on: ubuntu-latest
+    environment: dev
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Build backend artifacts
+        run: ./scripts/build-backend.sh
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-central-1' }}
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.7"
+
+      - name: Terraform init
+        working-directory: infra/terraform
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ secrets.TF_STATE_BUCKET }}" \
+            -backend-config="key=${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}/dev/terraform.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION || 'eu-central-1' }}" \
+            -backend-config="dynamodb_table=${{ secrets.TF_STATE_LOCK_TABLE }}" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform validate
+        working-directory: infra/terraform
+        run: terraform validate
+
+      - name: Terraform plan phase 1
+        working-directory: infra/terraform
+        run: |
+          terraform plan \
+            -var="aws_region=${{ vars.AWS_REGION || 'eu-central-1' }}" \
+            -var="environment=dev" \
+            -var="name_prefix=${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}" \
+            -var="keycloak_admin_username=${{ vars.KEYCLOAK_ADMIN_USERNAME || 'admin' }}" \
+            -var="keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" \
+            -var="keycloak_db_username=${{ vars.KEYCLOAK_DB_USERNAME || 'keycloak' }}" \
+            -var="keycloak_db_password=${{ secrets.KEYCLOAK_DB_PASSWORD }}" \
+            -var="keycloak_db_engine_version=${{ vars.KEYCLOAK_DB_ENGINE_VERSION || '16' }}" \
+            -var="api_audience=${{ vars.API_AUDIENCE || 'api' }}" \
+            -var="deploy_api_http=false" \
+            -no-color \
+            2>&1 | tee plan-phase-1.txt
+
+      - name: Terraform plan phase 2
+        working-directory: infra/terraform
+        run: |
+          terraform plan \
+            -var="aws_region=${{ vars.AWS_REGION || 'eu-central-1' }}" \
+            -var="environment=dev" \
+            -var="name_prefix=${{ vars.NAME_PREFIX || 'keycloak-identity-demo' }}" \
+            -var="keycloak_admin_username=${{ vars.KEYCLOAK_ADMIN_USERNAME || 'admin' }}" \
+            -var="keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" \
+            -var="keycloak_db_username=${{ vars.KEYCLOAK_DB_USERNAME || 'keycloak' }}" \
+            -var="keycloak_db_password=${{ secrets.KEYCLOAK_DB_PASSWORD }}" \
+            -var="keycloak_db_engine_version=${{ vars.KEYCLOAK_DB_ENGINE_VERSION || '16' }}" \
+            -var="api_audience=${{ vars.API_AUDIENCE || 'api' }}" \
+            -var="deploy_api_http=true" \
+            -no-color \
+            2>&1 | tee plan-phase-2.txt
+
+      - name: Post plan to PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const renderPlan = (path) => {
+              const raw = fs.readFileSync(path, 'utf8');
+              return raw.length > 60000
+                ? raw.slice(0, 60000) + '\n\n... (truncated — see Actions logs for full output)'
+                : raw;
+            };
+
+            const planPhase1 = renderPlan('infra/terraform/plan-phase-1.txt');
+            const planPhase2 = renderPlan('infra/terraform/plan-phase-2.txt');
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: [
+                '## Terraform Plan — `dev`',
+                '',
+                '### Phase 1 — `deploy_api_http=false`',
+                '',
+                '<details><summary>Show phase 1 plan</summary>',
+                '',
+                '```hcl',
+                planPhase1,
+                '```',
+                '</details>',
+                '',
+                '### Phase 2 — `deploy_api_http=true`',
+                '',
+                '<details><summary>Show phase 2 plan</summary>',
+                '',
+                '```hcl',
+                planPhase2,
+                '```',
+                '</details>'
+              ].join('\n')
+            });

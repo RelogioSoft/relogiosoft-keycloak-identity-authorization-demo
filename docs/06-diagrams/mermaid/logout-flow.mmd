@@ -1,0 +1,13 @@
+sequenceDiagram
+  participant U as Browser User
+  participant F as SPA
+  participant K as Keycloak
+
+  U->>F: Click logout
+  F->>F: Clear access token and refresh token from memory
+  Note over F,K: End Session Request
+  F->>K: GET /end_session?id_token_hint=ID_TOKEN
+  Note right of F: post_logout_redirect_uri=spa_origin
+  K->>K: Invalidate session and refresh token grant
+  K-->>F: Redirect to post_logout_redirect_uri
+  F-->>U: Logged-out landing page
